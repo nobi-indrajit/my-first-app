@@ -1,133 +1,62 @@
-name: Build SciCalc Pro APK
+name: Build APK
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    branches: [ main ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: 'zulu'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
-          gradle-version: '8.7'
+          channel: 'stable'
+          cache: true
 
-      - name: Create Android project structure
+      # flutter create generates the whole android/ folder, which nobody can
+      # upload by hand from a phone. Back up the two files the user wrote so
+      # the generated counter demo cannot overwrite them.
+      - name: Back up my files
         run: |
-          mkdir -p app/src/main/java/com/scicalc/pro
-          cp MainActivity.java app/src/main/java/com/scicalc/pro/MainActivity.java
+          cp pubspec.yaml /tmp/pubspec.yaml
+          cp lib/main.dart /tmp/main.dart
 
-          cat <<'EOF' > settings.gradle
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "SciCalcPro"
-          include ':app'
-          EOF
+      - name: Create Android project files
+        run: flutter create --platforms=android --project-name scientific_calculator .
 
-          cat <<'EOF' > build.gradle
-          plugins {
-              id 'com.android.application' version '8.5.0' apply false
-          }
-          EOF
+      - name: Restore my files
+        run: |
+          cp /tmp/pubspec.yaml pubspec.yaml
+          cp /tmp/main.dart lib/main.dart
 
-          cat <<'EOF' > gradle.properties
-          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          EOF
+      - name: Get packages
+        run: flutter pub get
 
-          cat <<'EOF' > app/build.gradle
-          plugins {
-              id 'com.android.application'
-          }
+      - name: Build release APK (split per ABI)
+        run: flutter build apk --release --split-per-abi
 
-          android {
-              namespace 'com.scicalc.pro'
-              compileSdk 34
-
-              defaultConfig {
-                  applicationId "com.scicalc.pro"
-                  minSdk 21
-                  targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
-              }
-
-              buildTypes {
-                  release {
-                      minifyEnabled true
-                      shrinkResources true
-                      signingConfig signingConfigs.debug
-                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
-                  }
-              }
-
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-          }
-
-          dependencies {
-          }
-          EOF
-
-          cat <<'EOF' > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <uses-permission android:name="android.permission.VIBRATE" />
-
-              <application
-                  android:label="SciCalc Pro"
-                  android:theme="@android:style/Theme.Material.NoActionBar"
-                  android:allowBackup="true"
-                  android:supportsRtl="true">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:screenOrientation="portrait"
-                      android:windowSoftInputMode="stateAlwaysHidden">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-
-      - name: Build Release APK
-        run: gradle assembleRelease --no-daemon
-
-      - name: Upload APK Artifact
+      - name: Upload arm64 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SciCalc-Pro-APK
-          path: app/build/outputs/apk/release/app-release.apk
+          name: scientific_calculator-arm64-v8a-release
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
+
+      - name: Upload armeabi-v7a APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: scientific_calculator-armeabi-v7a-release
+          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          if-no-files-found: ignore
